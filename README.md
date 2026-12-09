@@ -36,4 +36,4 @@ src/
    ```bash
    dotnet run --project src/Api
    ```
-4. У режимі `Development` документація OpenAPI + Scalar доступна за адресою `/scalar/v1`.
+4. У режимі `Development` документація OpenAPI + Swagger UI доступна за адресою `/swagger`.
