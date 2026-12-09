@@ -42,7 +42,7 @@ public class UploadWeaponImageCommandHandler(
         var weaponId = new WeaponId(request.WeaponId);
         var existingWeapon = await weaponRepository.GetByIdAsync(weaponId, cancellationToken);
 
-        return await existingWeapon.MatchAsync<Either<WeaponError, WeaponImage>>(
+        return await existingWeapon.MatchAsync(
             Some: async weapon =>
             {
                 try
@@ -55,13 +55,14 @@ public class UploadWeaponImageCommandHandler(
                     var storagePath = $"{weapon.Id.Value}/{imageId.Value}{extension}";
                     await fileStorageService.SaveFileAsync(request.Content, storagePath, cancellationToken);
 
-                    return created;
+                    return Either<WeaponError, WeaponImage>.Right(created);
                 }
                 catch (Exception ex)
                 {
-                    return new WeaponError.Unhandled(ex);
+                    return Either<WeaponError, WeaponImage>.Left(new WeaponError.Unhandled(ex));
                 }
             },
-            None: () => new WeaponError.NotFound(weaponId));
+            None: () => Task.FromResult<Either<WeaponError, WeaponImage>>(
+                new WeaponError.NotFound(weaponId)));
     }
 }

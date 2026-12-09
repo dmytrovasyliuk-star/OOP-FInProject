@@ -49,8 +49,9 @@ public class CreateWeaponCommandHandler(
     {
         var existingWeapon = await weaponRepository.GetByTitleAsync(request.Title, cancellationToken);
 
-        return await existingWeapon.MatchAsync<Either<WeaponError, Weapon>>(
-            Some: _ => new WeaponError.AlreadyExists(request.Title),
+        return await existingWeapon.MatchAsync(
+            Some: _ => Task.FromResult<Either<WeaponError, Weapon>>(
+                new WeaponError.AlreadyExists(request.Title)),
             None: () => CreateWeaponAsync(request, cancellationToken));
     }
 

@@ -28,18 +28,20 @@ public class CreateCategoryCommandHandler(ICategoryRepository categoryRepository
     {
         var existing = await categoryRepository.GetByNameAsync(request.Name, cancellationToken);
 
-        return await existing.MatchAsync<Either<CategoryError, Category>>(
-            Some: _ => new CategoryError.AlreadyExists(request.Name),
+        return await existing.MatchAsync(
+            Some: _ => Task.FromResult<Either<CategoryError, Category>>(
+                new CategoryError.AlreadyExists(request.Name)),
             None: async () =>
             {
                 try
                 {
                     var category = Category.New(CategoryId.New(), request.Name);
-                    return await categoryRepository.AddAsync(category, cancellationToken);
+                    return Either<CategoryError, Category>.Right(
+                        await categoryRepository.AddAsync(category, cancellationToken));
                 }
                 catch (Exception ex)
                 {
-                    return new CategoryError.Unhandled(ex);
+                    return Either<CategoryError, Category>.Left(new CategoryError.Unhandled(ex));
                 }
             });
     }

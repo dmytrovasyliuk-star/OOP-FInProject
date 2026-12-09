@@ -5,6 +5,8 @@ using FluentValidation;
 using LanguageExt;
 using MediatR;
 
+using Unit = LanguageExt.Unit;
+
 namespace Application.Weapons.Commands;
 
 public record DeleteWeaponCommand(Guid Id) : IRequest<Either<WeaponError, Unit>>;
@@ -28,19 +30,20 @@ public class DeleteWeaponCommandHandler(IWeaponRepository weaponRepository)
         var weaponId = new WeaponId(request.Id);
         var existingWeapon = await weaponRepository.GetByIdAsync(weaponId, cancellationToken);
 
-        return await existingWeapon.MatchAsync<Either<WeaponError, Unit>>(
+        return await existingWeapon.MatchAsync(
             Some: async weapon =>
             {
                 try
                 {
                     await weaponRepository.DeleteAsync(weapon, cancellationToken);
-                    return Unit.Default;
+                    return Either<WeaponError, Unit>.Right(Unit.Default);
                 }
                 catch (Exception ex)
                 {
-                    return new WeaponError.Unhandled(ex);
+                    return Either<WeaponError, Unit>.Left(new WeaponError.Unhandled(ex));
                 }
             },
-            None: () => new WeaponError.NotFound(weaponId));
+            None: () => Task.FromResult<Either<WeaponError, Unit>>(
+                new WeaponError.NotFound(weaponId)));
     }
 }

@@ -58,9 +58,10 @@ public class UpdateWeaponCommandHandler(
         {
             var existingWeapon = await weaponRepository.GetByIdAsync(weaponId, cancellationToken);
 
-            var result = await existingWeapon.MatchAsync<Either<WeaponError, Weapon>>(
+            var result = await existingWeapon.MatchAsync(
                 Some: weapon => UpdateWeaponInternalAsync(weapon, request, cancellationToken),
-                None: () => new WeaponError.NotFound(weaponId));
+                None: () => Task.FromResult<Either<WeaponError, Weapon>>(
+                    new WeaponError.NotFound(weaponId)));
 
             if (result.IsRight)
             {
