@@ -12,6 +12,16 @@ namespace Api.Tests.Integration;
 
 public class CategoriesControllerTests(IntegrationTestWebAppFactory factory) : BaseIntegrationTest(factory)
 {
+    private Category _seededCategory = null!;
+
+    public override async Task InitializeAsync()
+    {
+        _seededCategory = CategoryDataFactory.CreateDomainEntity("Pistols");
+        await DbContext.Categories.AddAsync(_seededCategory);
+        await DbContext.SaveChangesAsync();
+        DbContext.ChangeTracker.Clear();
+    }
+
     [Fact]
     public async Task Create_ShouldReturnCreatedAndPersistCategory_WhenRequestIsValid()
     {
@@ -42,11 +52,7 @@ public class CategoriesControllerTests(IntegrationTestWebAppFactory factory) : B
     public async Task Create_ShouldReturnConflict_WhenCategoryNameAlreadyExists()
     {
         // Arrange
-        var existing = CategoryDataFactory.CreateDomainEntity("Sniper Rifles");
-        await DbContext.Categories.AddAsync(existing);
-        await DbContext.SaveChangesAsync();
-
-        var request = CategoryDataFactory.CreateValidDto("Sniper Rifles");
+        var request = CategoryDataFactory.CreateValidDto(_seededCategory.Name);
 
         // Act
         var response = await Client.PostAsJsonAsync("/categories", request);
@@ -92,30 +98,22 @@ public class CategoriesControllerTests(IntegrationTestWebAppFactory factory) : B
     [Fact]
     public async Task GetById_ShouldReturnOkWithCategory_WhenCategoryExists()
     {
-        // Arrange
-        var category = CategoryDataFactory.CreateDomainEntity("Pistols");
-        await DbContext.Categories.AddAsync(category);
-        await DbContext.SaveChangesAsync();
-
         // Act
-        var response = await Client.GetAsync($"/categories/{category.Id.Value}");
+        var response = await Client.GetAsync($"/categories/{_seededCategory.Id.Value}");
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var dto = await response.Content.ReadFromJsonAsync<CategoryDto>();
         dto.Should().NotBeNull();
-        dto!.Id.Should().Be(category.Id.Value);
-        dto.Name.Should().Be("Pistols");
+        dto!.Id.Should().Be(_seededCategory.Id.Value);
+        dto.Name.Should().Be(_seededCategory.Name);
     }
 
     [Fact]
     public async Task GetById_ShouldReturnNotFound_WhenCategoryDoesNotExist()
     {
-        // Arrange
-        var unknownId = Guid.NewGuid();
-
         // Act
-        var response = await Client.GetAsync($"/categories/{unknownId}");
+        var response = await Client.GetAsync($"/categories/{Guid.NewGuid()}");
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.NotFound);

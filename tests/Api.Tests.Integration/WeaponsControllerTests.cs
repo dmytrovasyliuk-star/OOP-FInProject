@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Net.Http.Json;
 using Api.Dtos;
+using Domain.Categories;
 using Domain.Weapons;
 using FluentAssertions;
 using Microsoft.AspNetCore.Mvc;
@@ -12,16 +13,27 @@ namespace Api.Tests.Integration;
 
 public class WeaponsControllerTests(IntegrationTestWebAppFactory factory) : BaseIntegrationTest(factory)
 {
+    private Category _seededCategory = null!;
+    private Weapon _seededWeapon = null!;
+
+    public override async Task InitializeAsync()
+    {
+        _seededCategory = CategoryDataFactory.CreateDomainEntity("Assault Rifles");
+        _seededWeapon = WeaponDataFactory.CreateDomainEntity(_seededCategory.Id, "M4A1");
+        _seededWeapon.Images.Add(WeaponImage.New(WeaponImageId.New(), _seededWeapon.Id, "m4a1_default.jpg"));
+
+        await DbContext.Categories.AddAsync(_seededCategory);
+        await DbContext.Weapons.AddAsync(_seededWeapon);
+        await DbContext.SaveChangesAsync();
+        DbContext.ChangeTracker.Clear();
+    }
+
     [Fact]
     public async Task GetAll_ShouldReturnOkWithWeaponsAndCategories_WhenWeaponsExist()
     {
         // Arrange
-        var category = CategoryDataFactory.CreateDomainEntity("Assault Rifles");
-        var weapon1 = WeaponDataFactory.CreateDomainEntity(category.Id, "M4A1");
-        var weapon2 = WeaponDataFactory.CreateDomainEntity(category.Id, "AK-74M");
-
-        await DbContext.Categories.AddAsync(category);
-        await DbContext.Weapons.AddRangeAsync(weapon1, weapon2);
+        var secondWeapon = WeaponDataFactory.CreateDomainEntity(_seededCategory.Id, "AK-74M");
+        await DbContext.Weapons.AddAsync(secondWeapon);
         await DbContext.SaveChangesAsync();
         DbContext.ChangeTracker.Clear();
 
@@ -34,12 +46,16 @@ public class WeaponsControllerTests(IntegrationTestWebAppFactory factory) : Base
         weapons.Should().NotBeNull();
         weapons!.Should().HaveCount(2);
         weapons.Select(w => w.Title).Should().Contain(["M4A1", "AK-74M"]);
-        weapons.All(w => w.Categories.Any(c => c.Name == "Assault Rifles")).Should().BeTrue();
+        weapons.All(w => w.Categories.Any(c => c.Name == _seededCategory.Name)).Should().BeTrue();
     }
 
     [Fact]
     public async Task GetAll_ShouldReturnEmptyList_WhenNoWeaponsExist()
     {
+        // Arrange
+        await DbContext.Database.ExecuteSqlRawAsync(
+            "TRUNCATE TABLE weapon_categories, weapon_images, weapons RESTART IDENTITY CASCADE;");
+
         // Act
         var response = await Client.GetAsync("/weapons");
 
@@ -54,13 +70,8 @@ public class WeaponsControllerTests(IntegrationTestWebAppFactory factory) : Base
     public async Task Create_ShouldReturnCreatedPersistWeaponAndSendNotification_WhenRequestIsValid()
     {
         // Arrange
-        var category = CategoryDataFactory.CreateDomainEntity("Sniper Rifles");
-        await DbContext.Categories.AddAsync(category);
-        await DbContext.SaveChangesAsync();
-        DbContext.ChangeTracker.Clear();
-
         var specs = WeaponDataFactory.CreateValidSpecificationsDto(".338 Lapua Magnum", 6.5m, 690, "Accuracy International", 5);
-        var request = WeaponDataFactory.CreateValidCreateDto([category.Id.Value], "AWM Sniper", "Long-range bolt-action sniper rifle", specs);
+        var request = WeaponDataFactory.CreateValidCreateDto([_seededCategory.Id.Value], "AWM Sniper", "Long-range bolt-action sniper rifle", specs);
 
         // Act
         var response = await Client.PostAsJsonAsync("/weapons", request);
@@ -73,7 +84,7 @@ public class WeaponsControllerTests(IntegrationTestWebAppFactory factory) : Base
         created!.Title.Should().Be(request.Title);
         created.Description.Should().Be(request.Description);
         created.Specifications.Caliber.Should().Be(".338 Lapua Magnum");
-        created.Categories.Should().ContainSingle(c => c.Id == category.Id.Value);
+        created.Categories.Should().ContainSingle(c => c.Id == _seededCategory.Id.Value && c.Name == _seededCategory.Name);
 
         var createdId = new WeaponId(created.Id);
         var dbWeapon = await DbContext.Weapons
@@ -84,7 +95,7 @@ public class WeaponsControllerTests(IntegrationTestWebAppFactory factory) : Base
         dbWeapon.Should().NotBeNull();
         dbWeapon!.Title.Should().Be(request.Title);
         dbWeapon.Specifications.Manufacturer.Should().Be("Accuracy International");
-        dbWeapon.Categories.Should().ContainSingle(c => c.CategoryId == category.Id);
+        dbWeapon.Categories.Should().ContainSingle(c => c.CategoryId == _seededCategory.Id);
 
         NotificationService.SentNotifications.Should().ContainSingle(w => w.Title == request.Title);
     }
@@ -93,14 +104,7 @@ public class WeaponsControllerTests(IntegrationTestWebAppFactory factory) : Base
     public async Task Create_ShouldReturnConflictAndNotSendNotification_WhenTitleAlreadyExists()
     {
         // Arrange
-        var category = CategoryDataFactory.CreateDomainEntity("Pistols");
-        var existingWeapon = WeaponDataFactory.CreateDomainEntity(category.Id, "Glock 17");
-        await DbContext.Categories.AddAsync(category);
-        await DbContext.Weapons.AddAsync(existingWeapon);
-        await DbContext.SaveChangesAsync();
-        DbContext.ChangeTracker.Clear();
-
-        var request = WeaponDataFactory.CreateValidCreateDto([category.Id.Value], "Glock 17");
+        var request = WeaponDataFactory.CreateValidCreateDto([_seededCategory.Id.Value], _seededWeapon.Title);
 
         // Act
         var response = await Client.PostAsJsonAsync("/weapons", request);
@@ -144,21 +148,17 @@ public class WeaponsControllerTests(IntegrationTestWebAppFactory factory) : Base
     public async Task Update_ShouldReturnOkAndUpdateWeaponDetailsAndCategories_WhenRequestIsValid()
     {
         // Arrange
-        var oldCategory = CategoryDataFactory.CreateDomainEntity("Submachine Guns");
         var newCategory = CategoryDataFactory.CreateDomainEntity("Carbines");
-        var weapon = WeaponDataFactory.CreateDomainEntity(oldCategory.Id, "MP5");
-
-        await DbContext.Categories.AddRangeAsync(oldCategory, newCategory);
-        await DbContext.Weapons.AddAsync(weapon);
+        await DbContext.Categories.AddAsync(newCategory);
         await DbContext.SaveChangesAsync();
         DbContext.ChangeTracker.Clear();
 
-        var newSpecs = WeaponDataFactory.CreateValidSpecificationsDto("9x19mm", 2.54m, 225, "Heckler & Koch", 30);
+        var newSpecs = WeaponDataFactory.CreateValidSpecificationsDto("5.56x45mm NATO", 2.9m, 368, "Colt Defense", 30);
         var updateRequest = WeaponDataFactory.CreateValidUpdateDto(
-            weapon.Id.Value,
+            _seededWeapon.Id.Value,
             [newCategory.Id.Value],
-            "MP5A5 Tactical",
-            "Updated submachine gun configuration",
+            "M4A1 Carbine Tactical",
+            "Updated carbine configuration",
             newSpecs);
 
         // Act
@@ -168,31 +168,40 @@ public class WeaponsControllerTests(IntegrationTestWebAppFactory factory) : Base
         response.StatusCode.Should().Be(HttpStatusCode.OK);
         var updated = await response.Content.ReadFromJsonAsync<WeaponDto>();
         updated.Should().NotBeNull();
-        updated!.Title.Should().Be("MP5A5 Tactical");
+        updated!.Title.Should().Be("M4A1 Carbine Tactical");
         updated.UpdatedAt.Should().NotBeNull();
-        updated.Specifications.Manufacturer.Should().Be("Heckler & Koch");
+        updated.Specifications.Manufacturer.Should().Be("Colt Defense");
         updated.Categories.Should().ContainSingle(c => c.Id == newCategory.Id.Value && c.Name == "Carbines");
 
         var dbWeapon = await DbContext.Weapons
             .AsNoTracking()
             .Include(w => w.Categories)
-            .FirstOrDefaultAsync(w => w.Id == weapon.Id);
+            .FirstOrDefaultAsync(w => w.Id == _seededWeapon.Id);
 
         dbWeapon.Should().NotBeNull();
-        dbWeapon!.Title.Should().Be("MP5A5 Tactical");
+        dbWeapon!.Title.Should().Be("M4A1 Carbine Tactical");
         dbWeapon.Categories.Should().ContainSingle(c => c.CategoryId == newCategory.Id);
+        dbWeapon.Categories.Should().NotContain(c => c.CategoryId == _seededCategory.Id);
     }
 
     [Fact]
     public async Task Update_ShouldReturnNotFound_WhenWeaponDoesNotExist()
     {
         // Arrange
-        var category = CategoryDataFactory.CreateDomainEntity("Shotguns");
-        await DbContext.Categories.AddAsync(category);
-        await DbContext.SaveChangesAsync();
-        DbContext.ChangeTracker.Clear();
+        var updateRequest = WeaponDataFactory.CreateValidUpdateDto(Guid.NewGuid(), [_seededCategory.Id.Value]);
 
-        var updateRequest = WeaponDataFactory.CreateValidUpdateDto(Guid.NewGuid(), [category.Id.Value]);
+        // Act
+        var response = await Client.PutAsJsonAsync("/weapons", updateRequest);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.NotFound);
+    }
+
+    [Fact]
+    public async Task Update_ShouldReturnNotFound_WhenCategoryDoesNotExist()
+    {
+        // Arrange
+        var updateRequest = WeaponDataFactory.CreateValidUpdateDto(_seededWeapon.Id.Value, [Guid.NewGuid()]);
 
         // Act
         var response = await Client.PutAsJsonAsync("/weapons", updateRequest);
@@ -205,16 +214,12 @@ public class WeaponsControllerTests(IntegrationTestWebAppFactory factory) : Base
     public async Task Update_ShouldReturnConflict_WhenAnotherWeaponHasSameTitle()
     {
         // Arrange
-        var category = CategoryDataFactory.CreateDomainEntity("Rifles");
-        var weapon1 = WeaponDataFactory.CreateDomainEntity(category.Id, "SCAR-L");
-        var weapon2 = WeaponDataFactory.CreateDomainEntity(category.Id, "ACR");
-
-        await DbContext.Categories.AddAsync(category);
-        await DbContext.Weapons.AddRangeAsync(weapon1, weapon2);
+        var secondWeapon = WeaponDataFactory.CreateDomainEntity(_seededCategory.Id, "ACR");
+        await DbContext.Weapons.AddAsync(secondWeapon);
         await DbContext.SaveChangesAsync();
         DbContext.ChangeTracker.Clear();
 
-        var updateRequest = WeaponDataFactory.CreateValidUpdateDto(weapon2.Id.Value, [category.Id.Value], "SCAR-L");
+        var updateRequest = WeaponDataFactory.CreateValidUpdateDto(secondWeapon.Id.Value, [_seededCategory.Id.Value], _seededWeapon.Title);
 
         // Act
         var response = await Client.PutAsJsonAsync("/weapons", updateRequest);
@@ -224,28 +229,46 @@ public class WeaponsControllerTests(IntegrationTestWebAppFactory factory) : Base
     }
 
     [Fact]
-    public async Task Delete_ShouldReturnNoContentAndRemoveWeapon_WhenWeaponExists()
+    public async Task Update_ShouldReturnBadRequest_WhenValidationFails()
     {
         // Arrange
-        var category = CategoryDataFactory.CreateDomainEntity("Machine Guns");
-        var weapon = WeaponDataFactory.CreateDomainEntity(category.Id, "M249 SAW");
-
-        await DbContext.Categories.AddAsync(category);
-        await DbContext.Weapons.AddAsync(weapon);
-        await DbContext.SaveChangesAsync();
-        DbContext.ChangeTracker.Clear();
+        var invalidRequest = new UpdateWeaponDto(Guid.Empty, "AB", "No", [], null);
 
         // Act
-        var response = await Client.DeleteAsync($"/weapons/{weapon.Id.Value}");
+        var response = await Client.PutAsJsonAsync("/weapons", invalidRequest);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        var problem = await response.Content.ReadFromJsonAsync<ValidationProblemDetails>();
+        problem.Should().NotBeNull();
+        problem!.Errors.Should().ContainKeys("Id", "Title", "Description", "CategoryIds");
+    }
+
+    [Fact]
+    public async Task Delete_ShouldReturnNoContentAndCascadeRemoveWeaponLinksAndImages_WhenWeaponExists()
+    {
+        // Act
+        var response = await Client.DeleteAsync($"/weapons/{_seededWeapon.Id.Value}");
 
         // Assert
         response.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         var dbWeapon = await DbContext.Weapons
             .AsNoTracking()
-            .FirstOrDefaultAsync(w => w.Id == weapon.Id);
-
+            .FirstOrDefaultAsync(w => w.Id == _seededWeapon.Id);
         dbWeapon.Should().BeNull();
+
+        var dbLinks = await DbContext.WeaponCategories
+            .AsNoTracking()
+            .Where(wc => wc.WeaponId == _seededWeapon.Id)
+            .ToListAsync();
+        dbLinks.Should().BeEmpty();
+
+        var dbImages = await DbContext.WeaponImages
+            .AsNoTracking()
+            .Where(wi => wi.WeaponId == _seededWeapon.Id)
+            .ToListAsync();
+        dbImages.Should().BeEmpty();
     }
 
     [Fact]
