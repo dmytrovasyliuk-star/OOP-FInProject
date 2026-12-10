@@ -135,6 +135,11 @@ public class UpdateWeaponCommandHandler(
             await weaponCategoryRepository.AddRangeAsync(toAdd, cancellationToken);
         }
 
-        return await weaponRepository.UpdateAsync(weapon, cancellationToken);
+        await weaponRepository.UpdateAsync(weapon, cancellationToken);
+
+        var reloaded = await weaponRepository.GetByIdAsync(weapon.Id, cancellationToken);
+        return reloaded.Match<Either<WeaponError, Weapon>>(
+            Some: updated => updated,
+            None: () => new WeaponError.NotFound(weapon.Id));
     }
 }

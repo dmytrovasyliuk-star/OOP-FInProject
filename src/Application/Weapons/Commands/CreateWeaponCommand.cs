@@ -84,9 +84,12 @@ public class CreateWeaponCommandHandler(
             }
 
             var created = await weaponRepository.AddAsync(weapon, cancellationToken);
-            await notificationService.SendWeaponCreatedNotificationAsync(created, cancellationToken);
+            var reloaded = await weaponRepository.GetByIdAsync(created.Id, cancellationToken);
+            var resultWeapon = reloaded.IfNone(created);
 
-            return created;
+            await notificationService.SendWeaponCreatedNotificationAsync(resultWeapon, cancellationToken);
+
+            return resultWeapon;
         }
         catch (Exception ex)
         {
