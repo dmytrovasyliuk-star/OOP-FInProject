@@ -1,4 +1,4 @@
-# Weapon Shop API
+﻿# Weapon Shop API
 
 REST API для магазину зброї на ASP.NET Core (.NET 10) за принципами Clean Architecture, CQRS (MediatR), FluentValidation, LanguageExt та EF Core + PostgreSQL.
 
@@ -37,3 +37,14 @@ src/
    dotnet run --project src/Api
    ```
 4. У режимі `Development` документація OpenAPI + Swagger UI доступна за адресою `/swagger`.
+
+## Запуск інтеграційних тестів
+
+Інтеграційні тести автоматично піднімають ізольований контейнер PostgreSQL 17 через Testcontainers та підміняють сервіси сповіщень і файлового сховища на тестові дублікати в пам'яті. Локально запущена база для цього не потрібна.
+
+### Вимоги
+- Встановлений .NET 10 SDK
+- Запущений Docker Desktop
+
+### Команда запуску
+dotnet test
